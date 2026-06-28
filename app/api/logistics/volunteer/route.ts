@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     const nextStatus = route.status === 'pending_pickup' ? 'in_transit' : 'delivered';
 
     // If setting to delivered, we also transition the listing to delivered status
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx: any) => {
       const updatedRoute = await tx.logisticsRoute.update({
         where: { id: routeId },
         data: {
