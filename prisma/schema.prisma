@@ -1,0 +1,68 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Region {
+  id            String             @id
+  name          String
+  population    Int
+  povertyRate   Int
+  dominantDiet  String
+  scarcityIndex Int
+  production    RegionProduction[]
+  listings      CropListing[]
+  foodBanks     FoodBank[]
+}
+
+model RegionProduction {
+  id             String @id @default(uuid())
+  regionId       String
+  region         Region @relation(fields: [regionId], references: [id], onDelete: Cascade)
+  cropName       String
+  productionTons Float
+
+  @@unique([regionId, cropName])
+}
+
+model CropListing {
+  id           String           @id @default(uuid())
+  farmerName   String
+  cropName     String
+  quantityTons Float
+  pricePerTon  Float
+  harvestDate  String
+  location     String
+  regionId     String
+  region       Region           @relation(fields: [regionId], references: [id], onDelete: Cascade)
+  status       String           // 'available' | 'claimed' | 'delivered'
+  claimedBy    String?
+  phone        String
+  routes       LogisticsRoute[]
+}
+
+model FoodBank {
+  id                  String   @id @default(uuid())
+  name                String
+  regionId            String
+  region              Region   @relation(fields: [regionId], references: [id], onDelete: Cascade)
+  beneficiariesCount  Int
+  contactPerson       String
+  urgentlyNeededCrops String[] // PostgreSQL natively supports String[]
+}
+
+model LogisticsRoute {
+  id            String      @id @default(uuid())
+  listingId     String
+  listing       CropListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  cropName      String
+  quantityTons  Float
+  fromLocation  String
+  toLocation    String
+  status        String      // 'pending_pickup' | 'in_transit' | 'delivered'
+  volunteerName String?
+}
+

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { calculateDemand, RegionDemographics, CropDemand, CROP_TYPES } from './utils/demand-engine';
 import {
   initialRegions,
@@ -25,7 +25,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<'farmer' | 'foodbank' | 'logistics' | 'simulator'>('farmer');
 
   // Selected Region for farmer advice
-  const [selectedRegionId, setSelectedRegionId] = useState<string>(regions[0].id);
+  const [selectedRegionId, setSelectedRegionId] = useState<string>(regions[0]?.id || 'region-1');
 
   // New Listing Form State
   const [newListing, setNewListing] = useState({
@@ -45,11 +45,34 @@ export default function Home() {
   // New Food Bank Form State
   const [newFoodBank, setNewFoodBank] = useState({
     name: '',
-    regionId: regions[0].id,
+    regionId: regions[0]?.id || 'region-1',
     beneficiariesCount: 1000,
     contactPerson: '',
     urgentlyNeededCrops: [] as string[],
   });
+
+  // Fetch initial data from the database
+  const refreshData = async () => {
+    try {
+      const res = await fetch('/api/data');
+      const data = await res.json();
+      if (data.error) {
+        console.error('API Error:', data.error);
+        return;
+      }
+      if (data.regions) setRegions(data.regions);
+      if (data.listings) setListings(data.listings);
+      if (data.foodBanks) setFoodBanks(data.foodBanks);
+      if (data.logistics) setLogistics(data.logistics);
+      if (data.regionProduction) setRegionProduction(data.regionProduction);
+    } catch (err) {
+      console.error('Failed to load data from AWS Database:', err);
+    }
+  };
+
+  useEffect(() => {
+    refreshData();
+  }, []);
 
   // Calculate dynamic active stats
   const stats = useMemo(() => {
@@ -70,7 +93,7 @@ export default function Home() {
 
   // Selected Region demographics & calculated demand data
   const currentRegion = useMemo(() => {
-    return regions.find((r) => r.id === selectedRegionId) || regions[0];
+    return regions.find((r) => r.id === selectedRegionId) || regions[0] || initialRegions[0];
   }, [regions, selectedRegionId]);
 
   const demandData = useMemo(() => {
@@ -111,111 +134,111 @@ export default function Home() {
   }, [plannedCrop, plannedYield, demandData, currentRegion]);
 
   // Handlers
-  const handleAddListing = (e: React.FormEvent) => {
+  const handleAddListing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newListing.farmerName || !newListing.location || !newListing.harvestDate) {
       alert('Please fill out all farmer details and harvest dates.');
       return;
     }
 
-    const listing: CropListing = {
-      id: `listing-${Date.now()}`,
-      farmerName: newListing.farmerName,
-      cropName: newListing.cropName,
-      quantityTons: newListing.quantityTons,
-      pricePerTon: Number(newListing.pricePerTon),
-      harvestDate: newListing.harvestDate,
-      location: newListing.location,
-      regionId: selectedRegionId,
-      status: 'available',
-      phone: newListing.phone || '+1 (555) 000-0000',
-    };
+    try {
+      const res = await fetch('/api/listings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...newListing,
+          regionId: selectedRegionId,
+        }),
+      });
 
-    setListings([listing, ...listings]);
-    setNewListing({
-      farmerName: '',
-      cropName: 'Potatoes',
-      quantityTons: 5,
-      pricePerTon: 0,
-      harvestDate: '',
-      location: '',
-      phone: '',
-    });
-    alert('Surplus crop successfully registered in marketplace!');
+      if (!res.ok) throw new Error('Network response error');
+
+      setNewListing({
+        farmerName: '',
+        cropName: 'Potatoes',
+        quantityTons: 5,
+        pricePerTon: 0,
+        harvestDate: '',
+        location: '',
+        phone: '',
+      });
+      alert('Surplus crop successfully registered in marketplace!');
+      refreshData();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to register surplus crop in AWS Database.');
+    }
   };
 
-  const handleClaimListing = (listingId: string, foodBankId: string) => {
-    const foodBank = foodBanks.find((fb) => fb.id === foodBankId);
-    if (!foodBank) return;
+  const handleClaimListing = async (listingId: string, foodBankId: string) => {
+    try {
+      const res = await fetch('/api/listings/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ listingId, foodBankId }),
+      });
 
-    // Update listing status
-    setListings((prev) =>
-      prev.map((l) => (l.id === listingId ? { ...l, status: 'claimed', claimedBy: foodBank.name } : l))
-    );
+      if (!res.ok) throw new Error('Network response error');
 
-    const listing = listings.find((l) => l.id === listingId);
-    if (!listing) return;
-
-    // Add logistics route
-    const newRoute: LogisticsRoute = {
-      id: `route-${Date.now()}`,
-      listingId: listing.id,
-      cropName: listing.cropName,
-      quantityTons: listing.quantityTons,
-      fromLocation: listing.location,
-      toLocation: `${foodBank.name}, ${
-        regions.find((r) => r.id === foodBank.regionId)?.name || 'Local Center'
-      }`,
-      status: 'pending_pickup',
-    };
-
-    setLogistics((prev) => [newRoute, ...prev]);
-    alert(`Success! Listing claimed by ${foodBank.name}. Route added to Logistics board.`);
+      alert('Success! Listing claimed. Route added to Logistics board.');
+      refreshData();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to claim listing.');
+    }
   };
 
-  const handleVolunteerRoute = (routeId: string, name: string) => {
+  const handleVolunteerRoute = async (routeId: string, name: string) => {
     if (!name) return;
-    setLogistics((prev) =>
-      prev.map((r) =>
-        r.id === routeId
-          ? {
-              ...r,
-              status: r.status === 'pending_pickup' ? 'in_transit' : 'delivered',
-              volunteerName: name,
-            }
-          : r
-      )
-    );
+    try {
+      const res = await fetch('/api/logistics/volunteer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ routeId, volunteerName: name }),
+      });
+
+      if (!res.ok) throw new Error('Network response error');
+
+      refreshData();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to update route.');
+    }
   };
 
-  const handleAddFoodBank = (e: React.FormEvent) => {
+  const handleAddFoodBank = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFoodBank.name || !newFoodBank.contactPerson) {
       alert('Please fill out organization details.');
       return;
     }
 
-    const newFb: FoodBank = {
-      id: `bank-${Date.now()}`,
-      name: newFoodBank.name,
-      regionId: newFoodBank.regionId,
-      beneficiariesCount: Number(newFoodBank.beneficiariesCount),
-      contactPerson: newFoodBank.contactPerson,
-      urgentlyNeededCrops: newFoodBank.urgentlyNeededCrops,
-    };
+    try {
+      const res = await fetch('/api/foodbanks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newFoodBank),
+      });
 
-    setFoodBanks([...foodBanks, newFb]);
-    setNewFoodBank({
-      name: '',
-      regionId: regions[0].id,
-      beneficiariesCount: 1000,
-      contactPerson: '',
-      urgentlyNeededCrops: [],
-    });
-    alert('Food Bank registration complete!');
+      if (!res.ok) throw new Error('Network response error');
+
+      setNewFoodBank({
+        name: '',
+        regionId: regions[0]?.id || 'region-1',
+        beneficiariesCount: 1000,
+        contactPerson: '',
+        urgentlyNeededCrops: [],
+      });
+      alert('Food Bank registration complete!');
+      refreshData();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to register food bank.');
+    }
   };
 
-  const handleUpdateRegion = (id: string, field: keyof RegionDemographics, val: any) => {
+  const handleUpdateRegion = async (id: string, field: keyof RegionDemographics, val: any) => {
+    // Optimistic update
     setRegions((prev) =>
       prev.map((r) => {
         if (r.id === id) {
@@ -225,9 +248,20 @@ export default function Home() {
         return r;
       })
     );
+
+    try {
+      await fetch('/api/regions/demographics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, field, val }),
+      });
+    } catch (err) {
+      console.error('Failed to save demographic changes:', err);
+    }
   };
 
-  const handleUpdateRegionProduction = (regionId: string, cropName: string, val: number) => {
+  const handleUpdateRegionProduction = async (regionId: string, cropName: string, val: number) => {
+    // Optimistic update
     setRegionProduction((prev) => ({
       ...prev,
       [regionId]: {
@@ -235,6 +269,16 @@ export default function Home() {
         [cropName]: val,
       },
     }));
+
+    try {
+      await fetch('/api/regions/production', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ regionId, cropName, val }),
+      });
+    } catch (err) {
+      console.error('Failed to save production changes:', err);
+    }
   };
 
   return (
