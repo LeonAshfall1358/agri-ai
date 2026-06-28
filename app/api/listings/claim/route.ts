@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { Prisma } from '@prisma/client';
 import { prisma } from '../../../utils/db';
 
 export async function POST(request: Request) {
@@ -29,7 +28,7 @@ export async function POST(request: Request) {
     const toLocation = `${foodBank.name}, ${foodBank.region?.name || 'Local Center'}`;
 
     // Update listing and create logistics route in a transaction
-    const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const result = await prisma.$transaction(async (tx: any) => {
       const updatedListing = await tx.cropListing.update({
         where: { id: listingId },
         data: {
